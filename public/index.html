@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Кристальная шахта</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root{--bg:#201830;--rock:#2e2342;--rock2:#3a2d52;--mint:#7de3d0;--gold:#ffc857;--text:#f1ecfa;--mute:#a99cc2;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 system-ui,sans-serif}
+.app{max-width:480px;margin:0 auto;padding:16px 16px 96px}
+header{display:flex;justify-content:space-between;align-items:flex-end}
+h1{font-size:14px;margin:0;color:var(--mute);font-weight:600}h3{margin:14px 2px 8px;font-size:15px;color:var(--mute)}
+.bal{font-size:32px;font-weight:800;color:var(--mint)}.rate{color:var(--mute);font-size:14px;text-align:right}
+.mine{display:grid;place-items:center;height:220px;position:relative;user-select:none}
+.gem{width:170px;height:170px;background:none;border:0;transition:transform .08s}.gem:active{transform:scale(.93)}
+.pop{position:absolute;color:var(--gold);font-weight:800;pointer-events:none;animation:up .8s forwards}
+@keyframes up{to{transform:translateY(-90px);opacity:0}}
+.boost,#err{text-align:center;color:var(--gold);min-height:20px;font-size:14px}#err{color:#ff8a8a;min-height:0}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--rock);padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--rock2);z-index:5}
+nav button{flex:1;padding:8px 2px;border:0;background:none;color:var(--mute);font:600 12px system-ui;display:grid;gap:2px;justify-items:center}
+nav button span{font-size:20px}nav button[aria-selected=true]{color:var(--mint)}
+.row{display:flex;align-items:center;gap:12px;background:var(--rock);padding:12px 14px;border-radius:14px;margin-bottom:8px}
+.row .t{flex:1}.row b{display:block}.row small{color:var(--mute)}
+.btn{border:0;border-radius:10px;padding:10px 14px;font:600 14px system-ui;background:var(--mint);color:#16202a;white-space:nowrap}
+.btn:disabled{background:var(--rock2);color:var(--mute)}.btn.gold{background:var(--gold)}
+.hot{outline:2px solid var(--gold)}.tag{background:var(--gold);color:#16202a;border-radius:6px;font-size:11px;padding:1px 6px;margin-left:6px}
+.me{outline:2px solid var(--mint)}.note{color:var(--mute);font-size:13px;margin:10px 2px}.hide{display:none}
+.promo{background:#4a2a3f}s{color:var(--mute);font-size:12px}
+.mbg{position:fixed;inset:0;background:#000a;display:flex;align-items:center;justify-content:center;z-index:9;padding:16px}
+.mbox{background:var(--bg);border-radius:18px;padding:18px;width:100%;max-width:440px}.mbox h3{margin:0 0 6px;color:var(--text);font-size:18px}
+.opt{width:100%;border:0;color:var(--text);text-align:left;font:inherit}
+</style></head><body><div class="app">
+<header><div><h1>Кристальная шахта</h1><div class="bal" id="bal">0</div></div><div class="rate"><span id="ps">0</span> в сек.<br>+<span id="tp">1</span> за тап</div></header>
+<div class="mine" id="mine"><button class="gem" id="gem" aria-label="Копать"><svg viewBox="0 0 200 200" width="170" height="170"><polygon points="100,10 160,60 140,170 60,170 40,60" fill="#7de3d0"/><polygon points="100,10 160,60 100,80 40,60" fill="#b8f5ea"/><polygon points="100,80 160,60 140,170" fill="#4cc2ae"/><polygon points="100,80 40,60 60,170" fill="#62d3bf"/><polygon points="100,80 140,170 60,170" fill="#3aa795"/></svg></button></div>
+<div class="boost" id="boost"></div><div id="err"></div>
+<section id="up"></section><section id="shop" class="hide"></section><section id="tasks" class="hide"></section><section id="top" class="hide"></section>
+</div>
+<nav><button data-t="up" aria-selected="true"><span>⛏️</span>Шахта</button><button data-t="shop" aria-selected="false"><span>🛒</span>Магазин</button><button data-t="tasks" aria-selected="false"><span>🎁</span>Бонусы</button><button data-t="top" aria-selected="false"><span>🏆</span>Рейтинг</button></nav>
+<div id="modal"></div><script>
+const TG=window.Telegram&&Telegram.WebApp;if(TG){TG.ready();TG.expand()}
+const H={'content-type':'application/json','x-init':TG?TG.initData:'','x-dev':new URLSearchParams(location.search).get('dev')||''};
+const NAMES={pick:['Крепкая кирка','+1 за тап'],miner:['Шахтёр','+1 в секунду'],drill:['Бур','+8 в секунду'],tnt:['Динамит','+50 в секунду']};
+const SK={ruby:['❤️','hue-rotate(180deg)'],ame:['💜','hue-rotate(100deg)'],gold:['💛','hue-rotate(230deg) saturate(1.3)']};
+const $=i=>document.getElementById(i),f=n=>n>=1e6?(n/1e6).toFixed(1)+' млн':n>=1e4?(n/1e3).toFixed(1)+' тыс':Math.floor(n).toLocaleString('ru');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let S=null,pend=0,tab='up',curItem='';
+const cur=()=>S?S.c+S.ps*(Date.now()-S.at)/1e3+pend*S.tap:0;
+const cd=ms=>{ms=Math.max(0,ms);const d=Math.floor(ms/864e5),h=Math.floor(ms%864e5/36e5),m=Math.floor(ms%36e5/6e4);return(d?d+' д ':'')+h+' ч '+m+' мин'};
+const link=()=>`https://t.me/${S.bot}?start=ref_${S.uid}`;
+async function api(a,x){try{const r=await fetch('/api',{method:'POST',headers:H,body:JSON.stringify({a,...x})});if(!r.ok)throw 0;S=await r.json();S.at=Date.now();$('err').textContent=S.err||'';render();return S}catch(e){$('err').textContent='Нет связи с сервером. Открой игру через бота.'}}
+const priceTxt=it=>{const o=S.promo.sale<1;return `${o?`<s>${it.oru} ₽</s> `:''}${it.ru} ₽ / ${it.kz} ₸`};
+function shopRow(it){let right;
+ if(it.g==='skin'&&it.own)right=`<button class="btn" data-sk="${it.skin}" ${S.skin===it.skin?'disabled':''}>${S.skin===it.skin?'Надето':'Надеть'}</button>`;
+ else if(it.own)right='<button class="btn" disabled>Куплено</button>';
+ else right=`<button class="btn" data-i="${it.k}">Купить</button>`;
+ const x2=it.g==='pack'&&S.promo.x2?' <span class="tag">×2 в выходные</span>':'';
+ return `<div class="row ${it.hot?'hot':''}"><div class="t"><b>${esc(it.n)}${it.hot?'<span class="tag">Популярный</span>':''}${x2}</b><small>${esc(it.d)}</small><br><small>${it.own?'':priceTxt(it)}</small></div>${right}</div>`}
+function render(){if(!S)return;
+ ['up','shop','tasks','top'].forEach(t=>$(t).classList.toggle('hide',t!==tab));$('mine').classList.toggle('hide',tab!=='up');
+ $('gem').style.filter=(SK[S.skin]||['',''])[1];
+ if(tab==='up')$('up').innerHTML=Object.keys(NAMES).map(k=>`<div class="row"><div class="t"><b>${NAMES[k][0]} · ${S.u[k]}</b><small>${NAMES[k][1]}</small></div><button class="btn" data-u="${k}" ${cur()<S.costs[k]?'disabled':''}>${f(S.costs[k])}</button></div>`).join('');
+ if(tab==='shop'){let h='';
+  if(S.promo.sale<1)h+='<div class="row promo">🔥 Скидка 20%! До вайпа меньше суток</div>';
+  if(S.promo.x2)h+='<div class="row promo">🎁 Выходные: наборы кристаллов дают ×2</div>';
+  if(S.pass)h+='<div class="row">✅ Недельный пропуск активен</div>';
+  const grp=(t,g)=>`<h3>${t}</h3>`+S.shop.filter(i=>i.g===g).map(shopRow).join('');
+  $('shop').innerHTML=h+grp('Наборы кристаллов','pack')+grp('Бусты и кирка','boost')+grp('Скины кристалла','skin')+(S.skin?'<button class="btn" data-sk="">Снять скин</button>':'')}
+ if(tab==='tasks'){const s=S.streak||0,ch=S.channel;
+  $('tasks').innerHTML=`<div class="row"><div class="t"><b>Ежедневный подарок</b><small>Серия: ${s} дн. Чем дольше, тем больше. На 7-й день +5000</small></div><button class="btn gold" id="daily" ${S.daily?'disabled':''}>Забрать</button></div>
+  <div class="row"><div class="t"><b>Реклама: доход ×2</b><small>30 секунд двойной добычи</small></div><button class="btn" id="ad">Смотреть</button></div>
+  <h3>Друзья</h3><div class="row"><div class="t"><b>Пригласи друзей</b><small>+3000 💎 тебе и другу. Приглашено: ${S.refs}</small></div><button class="btn gold" id="share">Поделиться</button></div>
+  <div class="row"><div class="t"><b>Пригласи 3 друзей</b><small>${Math.min(S.refs,3)}/3 · награда 10 000 💎</small></div><button class="btn" data-task="inv3" ${S.done.inv3||S.refs<3?'disabled':''}>${S.done.inv3?'Получено':'Забрать'}</button></div>`+
+  (ch?`<h3>Задания</h3><div class="row"><div class="t"><b>Подпишись на ${esc(ch)}</b><small>+3000 💎 один раз</small></div><button class="btn" id="open">Открыть</button><button class="btn gold" data-task="sub" ${S.done.sub?'disabled':''}>${S.done.sub?'Готово':'Проверить'}</button></div>`:'')}
+ if(tab==='top'){
+  $('top').innerHTML=`<div class="row"><div class="t"><b>Призовой фонд: ${f(S.fund)} ₽</b><small>🥇 ${S.prizes[0]} ₽ · 🥈 ${S.prizes[1]} ₽ · 🥉 ${S.prizes[2]} ₽</small></div></div><p class="note">Вайп через ${cd(S.end-Date.now())}. Фонд растёт с каждой покупкой в игре.</p>`+
+  S.top.map((p,i)=>`<div class="row ${p.me?'me':''}"><b style="width:28px">${i+1}</b><div class="t"><b>${(SK[p.skin]||[''])[0]} ${esc(p.name)}${p.medals?' 🏆'+p.medals:''}</b></div><span>${f(p.tot)}</span></div>`).join('')+
+  (S.rank>10?`<div class="row me"><b style="width:28px">${S.rank}</b><div class="t"><b>Ты</b></div><span>${f(S.tot)}</span></div>`:'')+
+  (S.hall.length?'<h3>Зал славы</h3>'+S.hall.map(h=>`<div class="row"><div class="t"><b>${h.week}</b><small>${h.top.map((n,i)=>['🥇','🥈','🥉'][i]+' '+esc(n)).join(' · ')}</small></div></div>`).join(''):'')}
+ tick()}
+function tick(){if(!S)return;$('bal').textContent=f(cur());$('ps').textContent=f(S.ps);$('tp').textContent=f(S.tap);const l=Math.ceil((S.boost-Date.now())/1e3),d=S.b24-Date.now();$('boost').textContent=l>0?'Доход ×2 ещё '+l+' с':d>0?'Ускоритель ×2 ещё '+cd(d):''}
+setInterval(tick,100);
+const box=h=>`<div class="mbg"><div class="mbox">${h}</div></div>`;
+function pay(k){curItem=k;const it=S.shop.find(i=>i.k===k);$('modal').innerHTML=box(`<h3>${esc(it.n)}</h3><p class="note">Выбери способ оплаты</p><button class="row opt" data-m="ru"><div class="t"><b>Карты РФ</b><small>${it.ru} ₽</small></div></button><button class="row opt" data-m="kz"><div class="t"><b>KZT</b><small>${it.kz} ₸</small></div></button><button class="btn" id="close">Отмена</button>`)}
+async function payShow(m){const r=await api('order',{m,item:curItem});if(!r||!r.order)return;const o=r.order;$('modal').innerHTML=box(`<h3>${esc(o.name)}</h3><p class="note">Переведи ровно <b>${o.amount} ${o.cur}</b> на карту:</p><div class="row"><div class="t"><b style="font-size:19px">${esc(o.card.replace(/(\d{4})(?=\d)/g,'$1 '))}</b></div><button class="btn" id="copy" data-c="${esc(o.card)}">Копировать</button></div><p class="note">В комментарии к переводу напиши: <b>#${o.id}</b></p><button class="btn gold" id="paid" data-id="${o.id}">Я оплатил</button> <button class="btn" id="back">Назад</button>`)}
+$('gem').onclick=e=>{if(!S)return;pend++;if(TG&&TG.HapticFeedback)TG.HapticFeedback.impactOccurred('light');const p=document.createElement('div');p.className='pop';p.textContent='+'+f(S.tap);const r=$('mine').getBoundingClientRect();p.style.left=(e.clientX-r.left-10)+'px';p.style.top=(e.clientY-r.top-20)+'px';$('mine').appendChild(p);setTimeout(()=>p.remove(),800)};
+document.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+ if(d.u)api('buy',{k:d.u});if(d.i)pay(d.i);if(d.m)payShow(d.m);if(d.sk!==undefined)api('skin',{k:d.sk});if(d.task)api('task',{k:d.task});
+ if(b.id==='daily')api('daily');
+ if(b.id==='share'){const l=link(),t='Копай кристаллы! Каждую неделю призы топ-3';if(TG)TG.openTelegramLink('https://t.me/share/url?url='+encodeURIComponent(l)+'&text='+encodeURIComponent(t));else window.open('https://t.me/share/url?url='+encodeURIComponent(l))}
+ if(b.id==='open'){const u='https://t.me/'+S.channel.replace('@','');if(TG)TG.openTelegramLink(u);else window.open(u)}
+ if(b.id==='ad'){b.disabled=true;try{if(S.ads){if(!window.Adsgram){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://sad.adsgram.ai/js/sad.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s)})}await window.Adsgram.init({blockId:S.ads}).show()}api('boost')}catch(x){b.disabled=false}}
+ if(b.id==='back')pay(curItem);if(b.id==='close')$('modal').innerHTML='';
+ if(b.id==='copy'){try{await navigator.clipboard.writeText(d.c);b.textContent='Скопировано'}catch(x){}}
+ if(b.id==='paid'){await api('paid',{id:d.id});$('modal').innerHTML=box('<h3>Ждём подтверждения</h3><p class="note">Как только админ увидит платёж, покупка появится у тебя. Обычно до 15 минут. Закрой окно и играй.</p><button class="btn" id="close">Закрыть</button>')}
+ if(b.closest('nav')){tab=d.t;document.querySelectorAll('nav button').forEach(x=>x.setAttribute('aria-selected',x===b));render()}});
+setInterval(()=>{if(pend>0){const n=pend;pend=0;api('tap',{n})}},1000);
+setInterval(()=>{if(pend===0)api('state')},5000);api('state');
+</script></body></html>
